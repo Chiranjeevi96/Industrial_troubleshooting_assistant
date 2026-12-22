@@ -1,0 +1,31 @@
+question_id,fault_description,expected_code,also_accepted
+Q001,"Robot stopped mid-cycle and the pendant says one of the I/O boards is not talking to the controller any more",71058,
+Q002,"Since we fitted the heavier gripper the robot keeps stopping on its path, backs off a little and then just waits for a start",50204,
+Q003,"Pendant warning that the SMB battery will run out in a couple of months",38213,37207
+Q004,"The whole I/O network is down, the controller says the bus itself failed rather than one module",71061,
+Q005,"Profibus line keeps faulting since we added a new station, maybe two stations share an address or a terminator is missing",31915,
+Q006,"After editing the I/O configuration one signal was rejected because the board it belongs to is not defined",71003,
+Q007,"Operator held the three-position switch on the pendant for a few seconds while the cell was in auto and the robot went into guard stop",20216,
+Q008,"Robot dropped into guard stop, nobody pressed an e-stop and auto stop and general stop look fine, so some other switch in the safety chain must be open",20208,
+Q009,"Program will not restart after a soft stop, someone opened a safety door during the cycle",10099,
+Q010,"Warning that the cooling fan on the axis 1 motor is not running, the fan cable might be damaged",20307,
+Q011,"Controller lost contact with one of the drive units in the cabinet and the robot dropped to motors off with no torque",34202,
+Q012,"A drive unit overheated so badly the robot was shut down, the cabinet is very hot today",34308,34306 34307
+Q013,"Arm seems jammed, the joint is pushing hard at slow speed but not moving",50056,
+Q014,"Gripper clipped the conveyor guard rail during a move and the program stopped",10024,10025
+Q015,"Only on the fastest moves with the heavy part the robot throws a torque calculation fault, maybe the load data is wrong",50200,
+Q016,"Replaced the axis 4 motor and now the robot refuses to run, it seems to have lost track of the axis turns",10036,
+Q017,"Robot halted and lost its calibration, the measurement board cable inside the arm looks damaged",38103,38101
+Q018,"SMB battery was unplugged during maintenance and now the robot keeps warning it has lost the position backup",38200,
+Q019,"One phase of the incoming supply dropped out and the robot stopped",34251,39472
+Q020,"Plant voltage dipped and the drives will not run, complaining the DC bus is too low",34402,39460 50022 34401
+Q021,"Control cabinet power supply is flagging its 24 volt output for the cooling fans as out of range",37102,
+Q022,"Pendant cable got crushed under a cart and now the controller halts saying the pendant e-stop and enabling signals failed their check",20570,
+Q023,"Someone held the hot-plug button too long while swapping pendants and the system halted",20591,
+Q024,"Pendant went completely dark and the system halted, the pendant seems to have lost its power supply",37206,
+Q025,"Brake on axis 3 looks shorted and all the brakes slammed on",37097,
+Q026,"Brake wire on axis 2 is broken and the controller applied all the brakes",37098,
+Q027,"Right after releasing the brakes axis 5 sagged and the controller complained about a position error",50361,
+Q028,"Program stopped on a calculation because the part count we divide by was zero",41743,
+Q029,"RAPID program stops when it reads a configuration entry past the end of the list",41673,
+Q030,"At startup a system module does not load because its file is missing on the controller",10066,
