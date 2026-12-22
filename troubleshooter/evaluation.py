@@ -67,6 +67,7 @@ def format_summary(name: str, summary: dict[str, float]) -> str:
 
 
 def main() -> None:
+    from troubleshooter.hybrid_search import HybridSearch
     from troubleshooter.keyword_search import KeywordSearch
     from troubleshooter.manual_store import SECTIONS_FILE, load_sections
     from troubleshooter.vector_search import (
@@ -80,7 +81,8 @@ def main() -> None:
     events = load_sections(SECTIONS_FILE).query("kind == 'event'").reset_index(drop=True)
     questions = load_test_questions()
 
-    searches = {"keyword": ("Keyword search (BM25)", KeywordSearch(events).search)}
+    keyword = KeywordSearch(events)
+    searches = {"keyword": ("Keyword search (BM25)", keyword.search)}
     for model_name in MODELS_TO_COMPARE:
         path = embeddings_path(model_name)
         if not path.exists():
@@ -88,8 +90,12 @@ def main() -> None:
                   f"python -m troubleshooter.vector_search {model_name}")
             continue
         vectors = load_embeddings(path, events["section_id"].tolist())
-        search = VectorSearch(events, Embedder(model_name), vectors=vectors).search
-        searches[model_name.split("/")[-1]] = (f"Vector search ({model_name})", search)
+        vector = VectorSearch(events, Embedder(model_name), vectors=vectors)
+        short_name = model_name.split("/")[-1]
+        searches[short_name] = (f"Vector search ({model_name})", vector.search)
+        searches[f"hybrid+{short_name}"] = (
+            f"Hybrid search (BM25 + {model_name})", HybridSearch(keyword, vector).search
+        )
 
     ranks = questions[["question_id", "expected_code"]].copy()
     summaries = []
