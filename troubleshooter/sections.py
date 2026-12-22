@@ -33,10 +33,12 @@ def split_into_sections(pages: list[ManualPage]) -> list[ManualSection]:
 
     A new section starts at every event heading and every numbered heading.
     Sections continue across page breaks and keep the page where they start.
-    A heading repeated at the top of the next page does not start a new
-    section. Lines before the first heading and headings with no text are dropped.
+    A numbered heading seen before (reprinted at the top of a later page)
+    does not start a new section: the lines after it go back to the original.
+    Lines before the first heading and headings with no text are dropped.
     """
     sections = []
+    seen_headings = {}  # (number, title) -> the section that heading started
     current = None
 
     for page in pages:
@@ -48,10 +50,12 @@ def split_into_sections(pages: list[ManualPage]) -> list[ManualSection]:
                 current = ManualSection("event", code, title.rstrip("."), page.page)
                 sections.append(current)
             elif heading:
-                if _repeats(current, heading.groups()):
-                    continue  # heading printed again at the top of the next page
+                if heading.groups() in seen_headings:
+                    current = seen_headings[heading.groups()]  # reprinted heading
+                    continue
                 number, title = heading.groups()
                 current = ManualSection("section", number, title, page.page)
+                seen_headings[(number, title)] = current
                 sections.append(current)
             elif current is not None:
                 current.lines.append(line)

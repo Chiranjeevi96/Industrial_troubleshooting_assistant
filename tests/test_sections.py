@@ -56,6 +56,16 @@ def test_section_continues_across_pages_and_keeps_its_start_page():
     assert sections[0].text == "Step one.\nStep two."
 
 
+def test_heading_reprinted_after_another_heading_goes_back_to_the_original():
+    pages = make_pages(
+        ("65", ["5.1.1 LEDs in the Control Module", "5 Descriptions and background information",
+                "5.1 Indications", "5.1.1 LEDs in the Control Module", "General"]),
+    )
+    sections = split_into_sections(pages)
+    assert [s.number for s in sections] == ["5.1.1"]
+    assert sections[0].text.endswith("General")
+
+
 def test_lines_before_first_heading_and_empty_headings_are_dropped():
     pages = make_pages(("1", ["Cover text", "1.5 Safe Trouble Shooting", "1.5.1 DANGER - Brakes",
                               "Brakes may release."]))
@@ -74,9 +84,9 @@ def test_abb_manual_event_count(abb_sections):
     assert len(events) == 3521
 
 
-def test_abb_manual_has_no_duplicate_event_codes(abb_sections):
-    codes = Counter(s.number for s in abb_sections if s.kind == "event")
-    assert [code for code, count in codes.items() if count > 1] == []
+def test_abb_manual_has_no_duplicate_sections(abb_sections):
+    numbers = Counter((s.kind, s.number) for s in abb_sections)
+    assert [key for key, count in numbers.items() if count > 1] == []
 
 
 @pytest.mark.parametrize(
