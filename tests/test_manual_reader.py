@@ -13,13 +13,6 @@ from troubleshooter.manual_reader import (
 )
 
 DATA_FOLDER = Path(__file__).parent.parent / "data"
-ABB_MANUAL = DATA_FOLDER / "manuals" / "ABB_IRC5_Troubleshooting_3HAC020738-001_RevK.pdf"
-
-# The ABB manual is copyrighted and not in the repository, so tests that need
-# it only run on a machine where it has been downloaded.
-needs_abb_manual = pytest.mark.skipif(
-    not ABB_MANUAL.exists(), reason="ABB manual not downloaded to data/manuals/"
-)
 
 SAMPLE_PAGE = """6 Trouble shooting by Event log
 3153HAC020738-001  Revision: K
@@ -57,30 +50,20 @@ def test_manual_list_missing_column_is_reported(tmp_path):
         load_manual_list(csv_file)
 
 
-@pytest.fixture(scope="module")
-def abb_pages():
-    """Read the ABB manual once and share the pages between tests (it takes a few seconds)."""
-    return read_manual(ABB_MANUAL, "3HAC020738-001", "K")
-
-
-@needs_abb_manual
 def test_abb_manual_pages_use_printed_page_numbers(abb_pages):
     page_315 = next(page for page in abb_pages if page.page == "315")
     assert "71058, Lost communication with I/O unit" in page_315.lines
 
 
-@needs_abb_manual
 def test_table_of_contents_is_skipped(abb_pages):
     assert all(page.lines[0] != "Table of Contents" for page in abb_pages)
 
 
-@needs_abb_manual
-def test_wrong_revision_is_rejected():
+def test_wrong_revision_is_rejected(abb_manual_path):
     with pytest.raises(ManualError, match="shows revision K"):
-        read_manual(ABB_MANUAL, "3HAC020738-001", "AA")
+        read_manual(abb_manual_path, "3HAC020738-001", "AA")
 
 
-@needs_abb_manual
-def test_wrong_document_is_rejected():
+def test_wrong_document_is_rejected(abb_manual_path):
     with pytest.raises(ManualError, match="Is this the right manual"):
-        read_manual(ABB_MANUAL, "3HAC999999-001", "K")
+        read_manual(abb_manual_path, "3HAC999999-001", "K")
