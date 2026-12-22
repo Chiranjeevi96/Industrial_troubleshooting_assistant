@@ -3,7 +3,12 @@
 import pandas as pd
 import pytest
 
-from troubleshooter.search import find_matching_faults, missing_inputs, normalize
+from troubleshooter.search import (
+    find_manual_sections,
+    find_matching_faults,
+    missing_inputs,
+    normalize,
+)
 
 
 @pytest.fixture
@@ -63,3 +68,28 @@ def test_missing_inputs_lists_empty_and_blank_fields():
 def test_search_refuses_missing_required_input(records):
     with pytest.raises(ValueError, match="error_code"):
         find_matching_faults(records, "ABB", "Industrial Robot", "  ")
+
+
+@pytest.fixture
+def manual_sections():
+    """Two sections from the same manual: one event message and one numbered section."""
+    return pd.DataFrame(
+        {
+            "manufacturer": ["ABB", "ABB"],
+            "equipment_type": ["Industrial Robot", "Industrial Robot"],
+            "controller_model": ["IRC5", "IRC5"],
+            "kind": ["event", "section"],
+            "number": ["71058", "3.2"],
+            "title": ["Lost communication with I/O unit", "Controller not responding"],
+        }
+    )
+
+
+def test_manual_section_found_by_error_code(manual_sections):
+    results = find_manual_sections(manual_sections, " abb", "industrial robot", "71058", "irc5")
+    assert results["title"].tolist() == ["Lost communication with I/O unit"]
+
+
+def test_numbered_sections_are_never_matched_as_error_codes(manual_sections):
+    results = find_manual_sections(manual_sections, "ABB", "Industrial Robot", "3.2")
+    assert results.empty

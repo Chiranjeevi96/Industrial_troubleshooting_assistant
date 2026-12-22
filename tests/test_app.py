@@ -2,7 +2,10 @@
 
 from pathlib import Path
 
+import pytest
 from streamlit.testing.v1 import AppTest
+
+from troubleshooter.manual_store import SECTIONS_FILE
 
 APP_FILE = str(Path(__file__).parent.parent / "app.py")
 
@@ -44,4 +47,23 @@ def test_known_fault_is_found():
 
 def test_unknown_fault_shows_warning():
     app = submit(run_app(), "ABB", "Industrial Robot", "99999")
-    assert "No known fault matches" in app.warning[0].value
+    assert "No known fault or manual section matches" in app.warning[0].value
+
+
+# The two tests below depend on whether the manual sections have been built
+# on this machine (python -m troubleshooter.manual_store), so each one only
+# runs in the situation it checks.
+manual_built = SECTIONS_FILE.exists()
+
+
+@pytest.mark.skipif(not manual_built, reason="manual sections not built")
+def test_manual_text_shown_for_code_without_a_fault_record():
+    app = submit(run_app(), "ABB", "Industrial Robot", "71061")
+    assert not app.warning
+    assert app.expander[0].label == "71061: Communication failure on I/O bus"
+
+
+@pytest.mark.skipif(manual_built, reason="manual sections are built")
+def test_hint_shown_when_manual_not_built():
+    app = submit(run_app(), "ABB", "Industrial Robot", "71058")
+    assert "python -m troubleshooter.manual_store" in app.info[0].value
