@@ -1,0 +1,16 @@
+# Python cache files (rebuilt automatically every time code runs)
+__pycache__/
+*.py[cod]
+
+# Test cache
+.pytest_cache/
+
+# Virtual environments, in case one is ever created inside the project
+.venv/
+venv/
+
+# Secrets: API keys will go in .env later and must never reach GitHub
+.env
+
+# Personal VS Code settings (specific to this PC)
+.vscode/
