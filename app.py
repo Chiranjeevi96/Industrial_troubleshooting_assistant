@@ -8,8 +8,14 @@ from pathlib import Path
 
 import streamlit as st
 
+from troubleshooter.formatting import manual_text_to_markdown
 from troubleshooter.knowledge_base import KnowledgeBaseError, load_fault_records
-from troubleshooter.search import find_matching_faults, missing_inputs
+from troubleshooter.manual_store import SECTIONS_FILE, load_sections
+from troubleshooter.search import (
+    find_manual_sections,
+    find_matching_faults,
+    missing_inputs,
+)
 
 RECORDS_FILE = Path(__file__).parent / "data" / "fault_records.csv"
 
@@ -30,6 +36,14 @@ def get_records(path):
     return load_fault_records(path)
 
 
+@st.cache_data
+def get_manual_sections(path):
+    """Load the processed manual sections, or None if they have not been built yet."""
+    if not path.exists():
+        return None
+    return load_sections(path)
+
+
 st.set_page_config(page_title="Industrial Troubleshooting Assistant", layout="wide")
 st.title("Industrial Troubleshooting Assistant")
 st.caption(
@@ -43,6 +57,8 @@ try:
 except KnowledgeBaseError as error:
     st.error(f"The fault records file has a problem: {error}")
     st.stop()
+
+manual_sections = get_manual_sections(SECTIONS_FILE)
 
 with st.form("fault_form"):
     st.subheader("Equipment")
@@ -77,13 +93,20 @@ if submitted:
         st.error(f"Please fill in: {names}")
     else:
         results = find_matching_faults(records, controller_model=controller_model, **entered)
-        if results.empty:
+        manual_matches = (
+            find_manual_sections(manual_sections, controller_model=controller_model, **entered)
+            if manual_sections is not None
+            else None
+        )
+
+        if results.empty and (manual_matches is None or manual_matches.empty):
             st.warning(
-                f"No known fault matches {manufacturer.strip()} {equipment_type}, "
-                f"error code {error_code.strip()}. Check the code on the controller "
-                f"display. The knowledge base currently holds {len(records)} faults."
+                f"No known fault or manual section matches {manufacturer.strip()} "
+                f"{equipment_type}, error code {error_code.strip()}. "
+                "Check the code on the controller display."
             )
-        else:
+
+        if not results.empty:
             st.success(f"{len(results)} matching fault(s) found.")
             for fault in results.itertuples():
                 with st.container(border=True):
@@ -95,6 +118,22 @@ if submitted:
                         f"Source: {fault.source_document}, page {fault.source_page} "
                         f"({fault.manufacturer} {fault.controller_model})"
                     )
+
+        if manual_matches is not None and not manual_matches.empty:
+            st.subheader("From the manual")
+            for section in manual_matches.itertuples():
+                with st.expander(f"{section.error_code}: {section.title}", expanded=True):
+                    st.caption(
+                        f"{section.manual_title} ({section.document_id}, "
+                        f"Rev {section.revision}), page {section.page}"
+                    )
+                    st.markdown(manual_text_to_markdown(section.text))
+
+        if manual_sections is None:
+            st.info(
+                "Manual text is not available yet. Download the manual into data/manuals/ "
+                "and run: python -m troubleshooter.manual_store"
+            )
 
         with st.expander("Details entered"):
             st.write(f"**Operating conditions:** {operating_conditions.strip() or 'Not given'}")

@@ -51,3 +51,20 @@ def find_matching_faults(
         is_match &= records["controller_model"].map(normalize) == normalize(controller_model)
 
     return records[is_match].reset_index(drop=True)
+
+
+
+def find_manual_sections(
+    sections: pd.DataFrame,
+    manufacturer: str,
+    equipment_type: str,
+    error_code: str,
+    controller_model: str = "",
+) -> pd.DataFrame:
+    """Return the manual's event sections for the entered error code.
+
+    Uses exactly the same matching rules as find_matching_faults, by treating
+    each event section's number as its error code.
+    """
+    events = sections[sections["kind"] == "event"].rename(columns={"number": "error_code"})
+    return find_matching_faults(events, manufacturer, equipment_type, error_code, controller_model)
