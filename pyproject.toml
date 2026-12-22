@@ -1,0 +1,5 @@
+[tool.pytest.ini_options]
+# Let tests import the troubleshooter package from the project folder,
+# so plain `pytest` works without `python -m`.
+pythonpath = ["."]
+testpaths = ["tests"]
