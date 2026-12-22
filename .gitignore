@@ -17,3 +17,6 @@ venv/
 
 # Manufacturer manuals (copyrighted: download separately, never commit)
 data/manuals/
+
+# Processed manual text (built from the copyrighted manuals, never commit)
+data/processed/
