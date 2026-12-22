@@ -14,3 +14,6 @@ venv/
 
 # Personal VS Code settings (specific to this PC)
 .vscode/
+
+# Manufacturer manuals (copyrighted: download separately, never commit)
+data/manuals/
