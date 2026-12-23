@@ -7,7 +7,9 @@ from troubleshooter.search import (
     find_manual_sections,
     find_matching_faults,
     missing_inputs,
+    missing_search_inputs,
     normalize,
+    search_by_description,
 )
 
 
@@ -93,3 +95,40 @@ def test_manual_section_found_by_error_code(manual_sections):
 def test_numbered_sections_are_never_matched_as_error_codes(manual_sections):
     results = find_manual_sections(manual_sections, "ABB", "Industrial Robot", "3.2")
     assert results.empty
+
+
+def test_search_needs_equipment_and_a_code_or_a_description():
+    assert missing_search_inputs({}) == [
+        "manufacturer", "equipment_type", "error_code_or_description"
+    ]
+    base = {"manufacturer": "ABB", "equipment_type": "Industrial Robot"}
+    assert missing_search_inputs({**base, "error_code": "71058"}) == []
+    assert missing_search_inputs({**base, "fault_description": "pendant went dark"}) == []
+    assert missing_search_inputs({**base, "fault_description": "   "}) == [
+        "error_code_or_description"
+    ]
+
+
+class FixedSearch:
+    """A stand-in search that returns the same rows, best first, whatever the question."""
+
+    def __init__(self, rows: pd.DataFrame):
+        self.rows = rows
+        self.asked_for = None
+
+    def search(self, text, k=5):
+        self.asked_for = k
+        return self.rows.head(k)
+
+
+def test_description_results_keep_only_the_entered_equipment(records):
+    search = FixedSearch(records.iloc[[2, 0, 1]])  # FANUC first, then the two ABB rows
+    results = search_by_description(search, "io board", "abb", "Industrial Robot", k=3)
+    assert results["fault_title"].tolist() == ["Lost I/O unit (IRC5)", "Lost I/O unit (OmniCore)"]
+
+
+def test_description_results_respect_controller_model_and_k(records):
+    search = FixedSearch(records)
+    results = search_by_description(search, "io board", "ABB", "Industrial Robot", "omnicore", k=1)
+    assert results["fault_title"].tolist() == ["Lost I/O unit (OmniCore)"]
+    assert search.asked_for == 20  # asks for extra candidates before filtering

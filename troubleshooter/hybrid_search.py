@@ -43,3 +43,25 @@ class HybridSearch:
         fused = reciprocal_rank_fusion(rankings)[:k]
         ids = [section_id for section_id, _ in fused]
         return self.sections.loc[ids].reset_index(drop=True).assign(score=[s for _, s in fused])
+
+
+def load_default_hybrid_search(sections: pd.DataFrame) -> HybridSearch:
+    """Hybrid search over these sections, using the default model's saved embeddings.
+
+    Raises FileNotFoundError if the embeddings have not been built yet.
+    """
+    from troubleshooter.keyword_search import KeywordSearch
+    from troubleshooter.vector_search import (
+        DEFAULT_MODEL,
+        Embedder,
+        VectorSearch,
+        embeddings_path,
+        load_embeddings,
+    )
+
+    path = embeddings_path(DEFAULT_MODEL)
+    if not path.exists():
+        raise FileNotFoundError(path)
+    vectors = load_embeddings(path, sections["section_id"].tolist())
+    vector = VectorSearch(sections, Embedder(DEFAULT_MODEL), vectors=vectors)
+    return HybridSearch(KeywordSearch(sections), vector)

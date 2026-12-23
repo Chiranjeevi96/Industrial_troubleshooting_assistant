@@ -9,12 +9,14 @@ from pathlib import Path
 import streamlit as st
 
 from troubleshooter.formatting import manual_text_to_markdown
+from troubleshooter.hybrid_search import load_default_hybrid_search
 from troubleshooter.knowledge_base import KnowledgeBaseError, load_fault_records
 from troubleshooter.manual_store import SECTIONS_FILE, load_sections
 from troubleshooter.search import (
     find_manual_sections,
     find_matching_faults,
-    missing_inputs,
+    missing_search_inputs,
+    search_by_description,
 )
 
 RECORDS_FILE = Path(__file__).parent / "data" / "fault_records.csv"
@@ -26,8 +28,10 @@ EQUIPMENT_TYPES = ["Industrial Robot", "PLC", "Sensor", "Conveyor", "Other machi
 FIELD_LABELS = {
     "manufacturer": "Manufacturer",
     "equipment_type": "Equipment type",
-    "error_code": "Error code",
+    "error_code_or_description": "Error code or fault description",
 }
+
+DESCRIPTION_RESULTS = 3
 
 
 @st.cache_data
@@ -42,6 +46,94 @@ def get_manual_sections(path):
     if not path.exists():
         return None
     return load_sections(path)
+
+
+@st.cache_resource
+def get_description_search(path):
+    """Load the hybrid search once per app run, or None if the embeddings are not built."""
+    events = get_manual_sections(path).query("kind == 'event'").reset_index(drop=True)
+    try:
+        return load_default_hybrid_search(events)
+    except FileNotFoundError:
+        return None
+
+
+def show_manual_section(section, label: str, expanded: bool) -> None:
+    """One manual section in a fold-out box, with its full citation."""
+    with st.expander(label, expanded=expanded):
+        st.caption(
+            f"{section.manual_title} ({section.document_id}, "
+            f"Rev {section.revision}), page {section.page}"
+        )
+        st.markdown(manual_text_to_markdown(section.text))
+
+
+def show_code_results(records, manual_sections, error_code: str, equipment: dict) -> set[str]:
+    """Exact lookup by error code. Returns the ids of the manual sections it showed."""
+    results = find_matching_faults(records, error_code=error_code, **equipment)
+    manual_matches = (
+        find_manual_sections(manual_sections, error_code=error_code, **equipment)
+        if manual_sections is not None
+        else None
+    )
+
+    if results.empty and (manual_matches is None or manual_matches.empty):
+        st.warning(
+            f"No known fault or manual section matches {equipment['manufacturer'].strip()} "
+            f"{equipment['equipment_type']}, error code {error_code.strip()}. "
+            "Check the code on the controller display."
+        )
+
+    if not results.empty:
+        st.success(f"{len(results)} matching fault(s) found.")
+        for fault in results.itertuples():
+            with st.container(border=True):
+                st.markdown(f"#### {fault.error_code}: {fault.fault_title}")
+                st.markdown(f"**Possible cause:** {fault.possible_cause}")
+                st.markdown(f"**What to check:** {fault.diagnostic_check}")
+                st.markdown(f"**Recommended action:** {fault.recommended_action}")
+                st.caption(
+                    f"Source: {fault.source_document}, page {fault.source_page} "
+                    f"({fault.manufacturer} {fault.controller_model})"
+                )
+
+    if manual_matches is None or manual_matches.empty:
+        return set()
+    st.subheader("From the manual")
+    for section in manual_matches.itertuples():
+        show_manual_section(section, f"{section.error_code}: {section.title}", expanded=True)
+    return set(manual_matches["section_id"])
+
+
+def show_description_results(description: str, equipment: dict, already_shown: set[str]) -> None:
+    """Search the manual by meaning and keywords, leaving out sections already shown."""
+    with st.spinner("Searching the manual (the first search loads the model)..."):
+        description_search = get_description_search(SECTIONS_FILE)
+    if description_search is None:
+        st.info(
+            "Search by description needs the embeddings. Build them with: "
+            "python -m troubleshooter.vector_search"
+        )
+        return
+
+    matches = search_by_description(
+        description_search, description, k=DESCRIPTION_RESULTS, **equipment
+    )
+    matches = matches[~matches["section_id"].isin(already_shown)]
+    if matches.empty:
+        st.warning(
+            f"No manual sections found for {equipment['manufacturer'].strip()} "
+            f"{equipment['equipment_type']} from your description."
+        )
+        return
+
+    st.subheader("Closest matches for your description")
+    st.caption(
+        "Found by meaning and keywords. Compare each description with what you "
+        "see on the machine before acting on it."
+    )
+    for rank, section in enumerate(matches.itertuples(), start=1):
+        show_manual_section(section, f"{rank}. {section.number}: {section.title}", rank == 1)
 
 
 st.set_page_config(page_title="Industrial Troubleshooting Assistant", layout="wide")
@@ -70,13 +162,14 @@ with st.form("fault_form"):
     controller_model = col3.text_input("Controller model (optional)", placeholder="e.g. IRC5")
 
     st.subheader("Fault")
+    st.caption("Enter the error code if the controller shows one, a description, or both.")
     col1, col2 = st.columns([1, 2])
     error_code = col1.text_input("Error code", placeholder="e.g. 71058")
     operating_conditions = col2.text_input(
         "Operating conditions (optional)", placeholder="e.g. automatic mode, mid-cycle"
     )
     fault_description = st.text_area(
-        "Fault description (optional)", placeholder="What happened, in your own words"
+        "Fault description", placeholder="What happened, in your own words"
     )
 
     submitted = st.form_submit_button("Find possible causes", type="primary")
@@ -86,49 +179,23 @@ if submitted:
         "manufacturer": manufacturer,
         "equipment_type": equipment_type or "",
         "error_code": error_code,
+        "fault_description": fault_description,
     }
-    missing = missing_inputs(entered)
+    equipment = {
+        "manufacturer": manufacturer,
+        "equipment_type": equipment_type or "",
+        "controller_model": controller_model,
+    }
+    missing = missing_search_inputs(entered)
     if missing:
         names = ", ".join(FIELD_LABELS[name] for name in missing)
         st.error(f"Please fill in: {names}")
     else:
-        results = find_matching_faults(records, controller_model=controller_model, **entered)
-        manual_matches = (
-            find_manual_sections(manual_sections, controller_model=controller_model, **entered)
-            if manual_sections is not None
-            else None
-        )
-
-        if results.empty and (manual_matches is None or manual_matches.empty):
-            st.warning(
-                f"No known fault or manual section matches {manufacturer.strip()} "
-                f"{equipment_type}, error code {error_code.strip()}. "
-                "Check the code on the controller display."
-            )
-
-        if not results.empty:
-            st.success(f"{len(results)} matching fault(s) found.")
-            for fault in results.itertuples():
-                with st.container(border=True):
-                    st.markdown(f"#### {fault.error_code}: {fault.fault_title}")
-                    st.markdown(f"**Possible cause:** {fault.possible_cause}")
-                    st.markdown(f"**What to check:** {fault.diagnostic_check}")
-                    st.markdown(f"**Recommended action:** {fault.recommended_action}")
-                    st.caption(
-                        f"Source: {fault.source_document}, page {fault.source_page} "
-                        f"({fault.manufacturer} {fault.controller_model})"
-                    )
-
-        if manual_matches is not None and not manual_matches.empty:
-            st.subheader("From the manual")
-            for section in manual_matches.itertuples():
-                with st.expander(f"{section.error_code}: {section.title}", expanded=True):
-                    st.caption(
-                        f"{section.manual_title} ({section.document_id}, "
-                        f"Rev {section.revision}), page {section.page}"
-                    )
-                    st.markdown(manual_text_to_markdown(section.text))
-
+        shown = set()
+        if error_code.strip():
+            shown = show_code_results(records, manual_sections, error_code, equipment)
+        if fault_description.strip() and manual_sections is not None:
+            show_description_results(fault_description, equipment, shown)
         if manual_sections is None:
             st.info(
                 "Manual text is not available yet. Download the manual into data/manuals/ "
