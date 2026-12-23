@@ -1,9 +1,15 @@
 # App
 streamlit==1.67.0
 pandas==3.1.1
+numpy==2.5.5
 
 # Reading manuals
 pypdf==7.4.2
+
+# Search
+bm25s==0.3.17
+PyStemmer==3.2.1
+sentence-transformers==6.3.0
 
 # Testing
 pytest==9.2.0
