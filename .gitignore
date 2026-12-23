@@ -20,3 +20,6 @@ data/manuals/
 
 # Processed manual text (built from the copyrighted manuals, never commit)
 data/processed/
+
+# Maintenance reports (the site's own records, never commit)
+data/reports/
