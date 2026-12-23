@@ -11,5 +11,9 @@ bm25s==0.3.17
 PyStemmer==3.2.1
 sentence-transformers==6.3.0
 
+# LLM answers
+google-genai==3.12.0
+python-dotenv==1.2.4
+
 # Testing
 pytest==9.2.0
