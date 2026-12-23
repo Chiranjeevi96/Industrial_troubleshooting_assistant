@@ -24,16 +24,29 @@ QUERY_PREFIXES = {
 }
 
 
+def load_sentence_model(model_name: str):
+    """Load a sentence-transformers model, from the copy saved on this machine if there is one.
+
+    With the saved copy no network is needed, so the search works at a site without internet.
+    Only the very first load, before any copy is saved, downloads the model.
+    """
+    # Imported here because loading PyTorch takes several seconds and the
+    # rest of the package (and its tests) should not have to wait for it.
+    from sentence_transformers import SentenceTransformer
+
+    try:
+        return SentenceTransformer(model_name, local_files_only=True)
+    except (OSError, ValueError):  # not saved on this machine yet
+        # The normal load downloads it, or raises the real problem if that fails too.
+        return SentenceTransformer(model_name)
+
+
 class Embedder:
     """Turns texts into vectors of length 1 with a sentence-transformers model."""
 
     def __init__(self, model_name: str = DEFAULT_MODEL):
-        # Imported here because loading PyTorch takes several seconds and the
-        # rest of the package (and its tests) should not have to wait for it.
-        from sentence_transformers import SentenceTransformer
-
         self.model_name = model_name
-        self._model = SentenceTransformer(model_name)
+        self._model = load_sentence_model(model_name)
         self._query_prefix = QUERY_PREFIXES.get(model_name, "")
 
     def embed_documents(self, texts: list[str]) -> np.ndarray:

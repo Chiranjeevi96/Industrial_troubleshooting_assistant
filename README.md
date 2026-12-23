@@ -2,7 +2,7 @@
 
 A Streamlit app that helps maintenance, robotics and automation engineers find possible causes and diagnostic checks for industrial machine faults.
 
-> **Status:** v3 complete. The app answers an error code from a short list of verified fault records and from the full text of the manufacturer's troubleshooting manual. It can also search the manual by a fault description in the engineer's own words, using hybrid search measured against 30 test questions. LLM-written answers come next; see the roadmap below.
+> **Status:** v4 complete. The app answers an error code from a short list of verified fault records and from the full text of the manufacturer's troubleshooting manual. For a fault description in the engineer's own words, it finds the closest manual sections with hybrid search and writes a short answer from them with an LLM, citing the manual section and page behind every statement. Both steps are measured against 30 test questions. A maintenance report comes next; see the roadmap below.
 
 ## The problem
 
@@ -17,6 +17,11 @@ When a machine stops, the information needed to fix it is usually spread across 
 - Shows the manufacturer's own text for the code, with the manual title, revision and page, even when there is no fault record for it
 - Searches the manual by the fault description and shows the three closest sections, ranked, each with its page, leaving out any section already shown for the error code
 - Keeps description results to the entered equipment, so a question about one manufacturer never gets another manufacturer's manual
+- Writes a short answer to a fault description from the manual sections it found, citing each statement by section, and lists the sources with their pages
+- Says when the sections found do not describe the problem, instead of answering from them anyway
+- Hides an answer that cites a section it was not given, or cites none
+- Has an online switch, so no fault details leave the laptop at a site that does not allow it
+- Keeps working without a network, an API key or free quota: the answer is left out with a plain reason, and the manual results are still shown
 - Says clearly when nothing matches
 
 ## Data
@@ -57,18 +62,28 @@ A build step reads each manual, checks it is the listed revision, removes page h
 - `vector_search.py` builds and saves a vector for each section with the `BAAI/bge-small-en-v1.5` model and ranks sections by meaning
 - `hybrid_search.py` merges the two rankings with reciprocal rank fusion, so a section that both searches rank high comes first
 - `evaluation.py` runs every search method on the test questions and reports how often the right section comes back
+- `answers.py` builds the question for the LLM from the top three sections, numbered, checks the citations in its reply, and tries a list of models in order until one answers
+- `gemini_llm.py` connects to Google Gemini, with a 20-second timeout, automatic retries when the servers are busy, and a plain reason for every failure
+- `llm_setup.py` chooses which models may answer in this run, depending on the online switch and the settings
+- `answer_evaluation.py` asks the LLM the test questions and checks what it did with the sections the search gave it
 
-Error codes are matched exactly, because a code is either right or wrong. Search by meaning is only used for descriptions, where the engineer's words rarely match the manual's.
+Error codes are matched exactly, because a code is either right or wrong. Search by meaning is only used for descriptions, where the engineer's words rarely match the manual's. For the same reason, the LLM answer is only written for a description: an error code already leads to the exact section.
+
+The LLM is told to answer only from the numbered sections and to cite them like `[1]`. The page numbers shown to the engineer come from the app's own data, never from the LLM, so a page number can never be invented.
 
 ```text
 Industrial_troubleshooting_assistant/
 ├── app.py
 ├── troubleshooter/
+│   ├── answer_evaluation.py
+│   ├── answers.py
 │   ├── evaluation.py
 │   ├── formatting.py
+│   ├── gemini_llm.py
 │   ├── hybrid_search.py
 │   ├── keyword_search.py
 │   ├── knowledge_base.py
+│   ├── llm_setup.py
 │   ├── manual_reader.py
 │   ├── manual_store.py
 │   ├── search.py
@@ -78,8 +93,10 @@ Industrial_troubleshooting_assistant/
 │   ├── fault_records.csv
 │   └── manuals.csv
 ├── evaluation/
+│   ├── answer_results.csv
 │   └── test_questions.csv
 ├── tests/
+├── .env.example
 ├── pyproject.toml
 └── requirements.txt
 ```
@@ -102,7 +119,15 @@ python -m troubleshooter.vector_search
 streamlit run app.py
 ```
 
-The first vector build downloads the embedding model from Hugging Face and then takes a minute or two on a laptop CPU. The app opens in the browser at `http://localhost:8501`. Without the manual it still runs on the fault records alone, and without the vectors it still answers error codes; in both cases it shows which build step is missing. The first search by description takes a few seconds while the model loads.
+The first vector build downloads the embedding model from Hugging Face and then takes a minute or two on a laptop CPU. After that the model loads from the saved copy, so the search needs no internet. The app opens in the browser at `http://localhost:8501`. Without the manual it still runs on the fault records alone, and without the vectors it still answers error codes; in both cases it shows which build step is missing. The first search by description takes a few seconds while the model loads.
+
+For the LLM answers, create a free Gemini API key in [Google AI Studio](https://aistudio.google.com/app/apikey), copy the example settings file and put the key in it:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+`.env` is ignored by Git, so the key never reaches the repository. `GEMINI_MODEL` in the same file chooses the model and defaults to `gemini-3.5-flash-lite`. Without a key, the app works as before and says that the answer needs one.
 
 To run the tests:
 
@@ -110,9 +135,11 @@ To run the tests:
 pytest -v
 ```
 
-The tests cover the fault records, the search, the manual reader, the section splitter, the build steps, the text formatting, the three search methods, the scoring and the screen itself through Streamlit's `AppTest`. Tests that need the ABB manual or the built files skip automatically on a machine where those files are missing.
+The tests cover the fault records, the search, the manual reader, the section splitter, the build steps, the text formatting, the three search methods, the scoring, the LLM answers and the screen itself through Streamlit's `AppTest`. The LLM tests use a stand-in model, so they need no key, no network and no quota. Tests that need the ABB manual or the built files skip automatically on a machine where those files are missing.
 
 ## Evaluation
+
+### Search
 
 To compare the search methods on the 30 test questions:
 
@@ -142,11 +169,36 @@ What the results show:
 - With 30 questions, one question is worth 3.3 points, so differences of one to three questions may be chance. The fusion settings were left at their standard values rather than tuned on these questions, so the results are not fitted to the test.
 - Five questions are missed by every method. These show where the search needs to improve.
 
+### LLM answers
+
+To check the LLM answers on the 30 test questions (30 requests to Gemini, about 3 minutes):
+
+```powershell
+python -m troubleshooter.answer_evaluation
+```
+
+For each question the hybrid search sends its top three sections, and the answer is judged only by its citations. The results are saved to `evaluation/answer_results.csv`, which holds codes and outcomes only, no manual text.
+
+Results with `gemini-3.5-flash-lite`:
+
+| What the search sent | Questions | Cited the right section | Said nothing matches | Answered from other sections |
+| --- | --- | --- | --- | --- |
+| Right section among the three | 20 | 20 | 0 | 0 |
+| Right section not among the three | 10 | 0 | 4 | 6 |
+
+- When the search found the right section, the answer cited it every time. No answer failed the citation check.
+- When the search missed it, the LLM said nothing matched in 4 of 10 questions and answered from the closest wrong section in the other 6. Those answers still cite their sections, so the mismatch can be seen on the screen.
+- Two runs gave the same outcome for every question they both covered.
+- The search is the limit: it sends the right section for 20 of 30 questions. Better retrieval would raise the number of right answers more than changing the instructions to the LLM. The instructions were not tuned on these questions.
+
 ## Known limits
 
-- **Different words for the same thing.** For "one of the I/O boards is not talking to the controller", the manual's answer is 71058, *Lost communication with I/O unit*. No method finds it: "board" never matches "unit", and the words "pendant" and "stopped" pull emergency stop messages to the top instead. A better embedding model, a reranker or an LLM that can say "these sections do not match" could help.
+- **Different words for the same thing.** For "one of the I/O boards is not talking to the controller", the manual's answer is 71058, *Lost communication with I/O unit*. No method finds it: "board" never matches "unit", and the words "pendant" and "stopped" pull emergency stop messages to the top instead. The LLM now says that those sections do not match, so no wrong answer is shown, but the right section is still not found. A better embedding model or a reranker could help.
 - **Every word in the description counts.** Notes or unrelated text typed into the description change the results, because keyword search scores every word. Describe only the fault.
 - **Closest is not the same as correct.** Description results are the closest manual sections, not a diagnosis. Compare each one with what the machine shows before acting on it.
+- **The LLM can answer from the wrong section.** When the search misses the right section, the LLM answered from the closest wrong one in 6 of 30 test questions. Its citations show which section it used, so check that section against the machine.
+- **The answer needs internet.** The LLM runs on Google's servers. Without a connection, or with the online switch off, the app shows the manual results without an answer. A model that runs on the laptop itself is planned for laptops with enough memory (see the roadmap); the 8 GB development laptop has little memory to spare.
+- **Free tier terms.** On Gemini's free tier, prompts may be used by Google to improve its products, and the number of requests per day is limited. That is acceptable for public manual text and test questions. For a plant's own maintenance records, use a paid tier or a local model.
 - **One manual so far.** Only the ABB IRC5 troubleshooting manual, Revision K, is loaded, and the fault records cover the same controller. Questions about other equipment find nothing yet.
 
 ## Roadmap
@@ -156,8 +208,9 @@ What the results show:
 | v1 | Structured fault list, input form, case-insensitive error code search | Done |
 | v2 | Read the ABB IRC5 troubleshooting manual, split it into sections tagged with manual, revision and page, and show the manual text for an error code | Done |
 | v3 | Search by fault description: keyword, vector and hybrid search compared on 30 test questions, with hybrid search in the app | Done |
-| v4 | LLM-written answers that cite the manual page | Planned |
+| v4 | LLM-written answers from the found sections with checked citations, an online switch and fallback, measured on 30 test questions | Done |
 | v5 | Maintenance report and final clean-up | Planned |
+| Later | A local model (for example Qwen through Ollama) as the offline fallback on laptops with enough memory, login, and logging of questions and answers | Ideas |
 
 ## Safety note
 
@@ -165,7 +218,7 @@ The assistant suggests *possible* causes and checks, not confirmed diagnoses. Al
 
 ## Tech stack
 
-Python 3.14, Streamlit 1.67, pandas 3.1, NumPy 2.5, pypdf 7.4, bm25s 0.3 with PyStemmer, sentence-transformers 6.3 (`BAAI/bge-small-en-v1.5`), pytest 9.2
+Python 3.14, Streamlit 1.67, pandas 3.1, NumPy 2.5, pypdf 7.4, bm25s 0.3 with PyStemmer, sentence-transformers 6.3 (`BAAI/bge-small-en-v1.5`), google-genai 3.12 (`gemini-3.5-flash-lite`), python-dotenv 1.2, pytest 9.2
 
 ## License
 

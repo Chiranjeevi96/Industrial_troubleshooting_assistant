@@ -1,6 +1,8 @@
 """Tests for the vector search, using a small stand-in embedder instead of a real model."""
 
+import sys
 import zlib
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -10,6 +12,7 @@ from troubleshooter.vector_search import (
     VectorSearch,
     embeddings_path,
     load_embeddings,
+    load_sentence_model,
     save_embeddings,
 )
 
@@ -89,3 +92,30 @@ def test_wrong_number_of_vectors_is_rejected(sections):
 
 def test_embeddings_file_name_is_safe_for_any_model_name():
     assert embeddings_path("BAAI/bge-small-en-v1.5").name == "embeddings_BAAI__bge-small-en-v1.5.npz"
+
+
+def install_fake_sentence_transformers(monkeypatch, saved_on_this_machine: bool) -> list:
+    """Replace sentence_transformers with a stand-in. Returns how each load was attempted."""
+    loads = []
+
+    class FakeSentenceTransformer:
+        def __init__(self, model_name, local_files_only=False):
+            loads.append("saved copy" if local_files_only else "download")
+            if local_files_only and not saved_on_this_machine:
+                raise OSError("not in the local cache")
+
+    fake_module = SimpleNamespace(SentenceTransformer=FakeSentenceTransformer)
+    monkeypatch.setitem(sys.modules, "sentence_transformers", fake_module)
+    return loads
+
+
+def test_saved_model_is_loaded_without_the_network(monkeypatch):
+    loads = install_fake_sentence_transformers(monkeypatch, saved_on_this_machine=True)
+    load_sentence_model("some/model")
+    assert loads == ["saved copy"]
+
+
+def test_model_is_downloaded_only_when_not_saved_yet(monkeypatch):
+    loads = install_fake_sentence_transformers(monkeypatch, saved_on_this_machine=False)
+    load_sentence_model("some/model")
+    assert loads == ["saved copy", "download"]
