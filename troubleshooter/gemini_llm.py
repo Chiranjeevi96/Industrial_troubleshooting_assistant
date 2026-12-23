@@ -23,6 +23,21 @@ DEFAULT_MODEL = "gemini-3.5-flash-lite"
 # How long to wait for an answer, so a weak signal never leaves the engineer waiting.
 TIMEOUT_SECONDS = 20
 
+# Gemini's "busy" and "server error" replies usually clear within seconds, so those are
+# tried again. A used-up free limit (429) is not: retrying it would only waste requests.
+RETRY_STATUS_CODES = [500, 502, 503, 504]
+ATTEMPTS = 3
+
+
+def http_options() -> types.HttpOptions:
+    """Timeout and retry settings for every request to Gemini."""
+    return types.HttpOptions(
+        timeout=TIMEOUT_SECONDS * 1000,
+        retry_options=types.HttpRetryOptions(
+            attempts=ATTEMPTS, initial_delay=2.0, http_status_codes=RETRY_STATUS_CODES
+        ),
+    )
+
 
 class GeminiLLM:
     """Writes text with a Gemini model. Every failure is reported as LLMUnavailable."""
@@ -31,9 +46,7 @@ class GeminiLLM:
         self.model = model
         self.name = f"Gemini ({model})"
         # Created once and kept: a client that is thrown away closes its connection.
-        self._client = client or genai.Client(
-            api_key=api_key, http_options=types.HttpOptions(timeout=TIMEOUT_SECONDS * 1000)
-        )
+        self._client = client or genai.Client(api_key=api_key, http_options=http_options())
 
     def generate(self, system: str, prompt: str) -> str:
         try:
@@ -59,6 +72,8 @@ class GeminiLLM:
             return "Gemini refused the request. Check GEMINI_API_KEY in the .env file."
         if code == 404:
             return f"Gemini has no model called {self.model}. Check GEMINI_MODEL in the .env file."
+        if code in RETRY_STATUS_CODES:
+            return f"Gemini's servers are busy (error {code}). Try again in a minute."
         return f"Gemini returned error {code}."
 
 

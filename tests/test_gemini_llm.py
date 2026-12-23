@@ -7,7 +7,12 @@ import pytest
 from google.genai import errors
 
 from troubleshooter.answers import LLMUnavailable
-from troubleshooter.gemini_llm import DEFAULT_MODEL, GeminiLLM, load_gemini
+from troubleshooter.gemini_llm import (
+    DEFAULT_MODEL,
+    GeminiLLM,
+    http_options,
+    load_gemini,
+)
 
 
 class FakeClient:
@@ -48,12 +53,20 @@ def test_reply_text_is_returned_and_the_request_is_complete():
         (400, "GEMINI_API_KEY"),
         (403, "GEMINI_API_KEY"),
         (404, "GEMINI_MODEL"),
+        (503, "busy"),
     ],
 )
 def test_refusals_become_llm_unavailable_with_a_plain_reason(code, expected):
     gemini = gemini_with(error=errors.APIError(code, {"error": {"message": "refused"}}))
     with pytest.raises(LLMUnavailable, match=expected):
         gemini.generate("system", "prompt")
+
+
+def test_busy_servers_are_retried_but_a_used_up_free_limit_is_not():
+    retry = http_options().retry_options
+    assert retry.attempts == 3
+    assert 503 in retry.http_status_codes
+    assert 429 not in retry.http_status_codes
 
 
 def test_no_network_becomes_llm_unavailable():
