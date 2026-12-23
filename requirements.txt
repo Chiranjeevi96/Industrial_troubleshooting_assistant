@@ -15,5 +15,8 @@ sentence-transformers==6.3.0
 google-genai==3.12.0
 python-dotenv==1.2.4
 
+# Maintenance reports
+fpdf2==2.9.0
+
 # Testing
 pytest==9.2.0
