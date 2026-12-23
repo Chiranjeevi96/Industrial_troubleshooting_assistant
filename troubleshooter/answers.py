@@ -40,6 +40,32 @@ class LLM(Protocol):
         ...
 
 
+class FallbackLLM:
+    """Asks each model in turn and uses the first one that answers.
+
+    The order is the order of preference, for example an online model first and a model
+    on the laptop after it. After an answer, name is the name of the model that gave it.
+    """
+
+    def __init__(self, llms: list[LLM]):
+        if not llms:
+            raise ValueError("FallbackLLM needs at least one model.")
+        self._llms = list(llms)
+        self.name = " or ".join(llm.name for llm in self._llms)
+
+    def generate(self, system: str, prompt: str) -> str:
+        reasons = []
+        for llm in self._llms:
+            try:
+                reply = llm.generate(system, prompt)
+            except LLMUnavailable as error:
+                reasons.append(str(error))
+                continue
+            self.name = llm.name
+            return reply
+        raise LLMUnavailable(" ".join(reasons))
+
+
 @dataclass(frozen=True)
 class Answer:
     """The model's reply, with the result of checking its citations."""

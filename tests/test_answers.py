@@ -6,6 +6,8 @@ import pytest
 from troubleshooter.answers import (
     NO_MATCH,
     SYSTEM_INSTRUCTION,
+    FallbackLLM,
+    LLMUnavailable,
     answer_question,
     build_prompt,
     find_citations,
@@ -34,16 +36,18 @@ def sections():
 
 
 class FakeLLM:
-    """A stand-in model that always gives the same reply and remembers what it was asked."""
+    """A stand-in model that gives the same reply, or the same error, and remembers its calls."""
 
-    name = "fake-model"
-
-    def __init__(self, reply: str):
+    def __init__(self, reply: str = "", name: str = "fake-model", error: str = ""):
         self.reply = reply
+        self.name = name
+        self.error = error
         self.calls = []
 
     def generate(self, system, prompt):
         self.calls.append((system, prompt))
+        if self.error:
+            raise LLMUnavailable(self.error)
         return self.reply
 
 
@@ -105,3 +109,42 @@ def test_model_is_not_asked_without_sections(sections):
     answer = answer_question(llm, sections.iloc[0:0], description="Pendant went dark")
     assert not answer.found
     assert llm.calls == []
+
+
+def test_fallback_uses_the_first_model_that_answers():
+    first = FakeLLM("From the first [1].", name="online")
+    second = FakeLLM("From the second [1].", name="laptop")
+    fallback = FallbackLLM([first, second])
+    assert fallback.generate("system", "prompt") == "From the first [1]."
+    assert fallback.name == "online"
+    assert second.calls == []
+
+
+def test_fallback_moves_on_when_a_model_is_unavailable():
+    first = FakeLLM(name="online", error="No network.")
+    second = FakeLLM("From the laptop [1].", name="laptop")
+    fallback = FallbackLLM([first, second])
+    assert fallback.generate("system", "prompt") == "From the laptop [1]."
+    assert fallback.name == "laptop"
+
+
+def test_fallback_reports_every_reason_when_no_model_answers():
+    fallback = FallbackLLM(
+        [FakeLLM(name="online", error="No network."), FakeLLM(name="laptop", error="Not set up.")]
+    )
+    with pytest.raises(LLMUnavailable, match="No network. Not set up."):
+        fallback.generate("system", "prompt")
+
+
+def test_fallback_needs_at_least_one_model():
+    with pytest.raises(ValueError):
+        FallbackLLM([])
+
+
+def test_answer_records_the_model_that_actually_answered(sections):
+    fallback = FallbackLLM(
+        [FakeLLM(name="online", error="No network."), FakeLLM("Check power [1].", name="laptop")]
+    )
+    answer = answer_question(fallback, sections, description="Pendant went dark")
+    assert answer.model == "laptop"
+    assert answer.checked
